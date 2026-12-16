@@ -1,0 +1,30 @@
+{
+  "eventId": "event-123",
+  "eventType": "market.candle.closed",
+  "schemaVersion": "1.0",
+  "occurredAt": "2026-12-01T10:00:01Z",
+  "correlationId": "correlation-123",
+  "causationId": "causation-123",
+  "producer": "market-data-service",
+  "payload": {
+    "runId": "run-123",
+    "groupId": "market-group",
+    "instrument": {
+      "ticker": "SBER",
+      "figi": "BBG004730N88",
+      "currency": "RUB",
+      "lotSize": 10
+    },
+    "timeframe": "1m",
+    "sequenceNumber": 42,
+    "candleTime": "2026-12-01T10:00:00Z",
+    "tradingDate": "2026-12-01",
+    "sessionPhase": "REGULAR",
+    "open": 100.50,
+    "high": 105.00,
+    "low": 99.00,
+    "close": 103.25,
+    "volume": 1500,
+    "isWarmup": false
+  }
+}

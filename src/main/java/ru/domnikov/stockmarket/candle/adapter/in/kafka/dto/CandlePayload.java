@@ -9,7 +9,7 @@ public record CandlePayload (
         String groupId,
         Instrument instrument,
         String timeframe,
-        long sequenceNumber,
+        Long sequenceNumber,
         Instant candleTime,
         LocalDate tradingDate,
         String sessionPhase,
@@ -18,6 +18,6 @@ public record CandlePayload (
         BigDecimal low,
         BigDecimal close,
         Integer volume,
-        boolean isWarmup
+        Boolean isWarmup
 ){
 }

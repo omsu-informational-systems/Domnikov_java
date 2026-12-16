@@ -4,5 +4,5 @@ public record Instrument(
         String ticker,
         String figi,
         String currency,
-        int lotSize
+        Integer lotSize
 ) { }
