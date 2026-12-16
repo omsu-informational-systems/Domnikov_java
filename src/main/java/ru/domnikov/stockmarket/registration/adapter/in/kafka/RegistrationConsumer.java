@@ -4,6 +4,7 @@ package ru.domnikov.stockmarket.registration.adapter.in.kafka;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -16,6 +17,7 @@ public class RegistrationConsumer {
 
     private final JsonMapper jsonMapper;
     private final RegistrationState registrationState;
+    private final KafkaListenerEndpointRegistry registry;
 
     @Value("${app.registration.account-id}")
     private String accountId;
@@ -69,6 +71,12 @@ public class RegistrationConsumer {
 
                 case "REGISTERED" -> {
                     registrationState.markRegistered();
+
+                    var candleContainer = registry.getListenerContainer("candleListener");
+
+                    if (candleContainer != null && !candleContainer.isRunning()) {
+                        candleContainer.start();
+                    }
 
                     System.out.println("Registration successful!");
                     System.out.println("Account ID: " + payload.accountId());

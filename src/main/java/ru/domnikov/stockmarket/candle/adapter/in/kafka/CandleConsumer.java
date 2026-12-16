@@ -20,7 +20,11 @@ public class CandleConsumer {
     private final JsonMapper jsonMapper;
     private final CandleService candleService;
 
-    @KafkaListener(topics = "${app.candle-topic}")
+    @KafkaListener(
+            id = "candleListener",
+            topics = "${app.candle-topic}",
+            autoStartup = "false"
+    )
     public void consume(String message) {
 
         CandleEvent event;
@@ -28,6 +32,13 @@ public class CandleConsumer {
         // 1. Преобразуем JSON в DTO
         try {
             event = jsonMapper.readValue(message, CandleEvent.class);
+            log.info(
+                    "CANDLE RECEIVED: eventId={}, sequenceNumber={}, occurredAt={}, receivedAt={}",
+                    event.eventId(),
+                    event.payload() != null ? event.payload().sequenceNumber() : null,
+                    event.occurredAt(),
+                    java.time.Instant.now()
+            );
         } catch (JacksonException exception) {
             log.error("Invalid candle JSON: {}", exception.getMessage());
             return;
@@ -35,7 +46,11 @@ public class CandleConsumer {
 
         // 2. Проверяем общую структуру события
         if (!validate(event)) {
-            log.warn("Invalid candle event. Message skipped.");
+            log.warn(
+                    "Invalid candle event. eventId={}, payload={}",
+                    event != null ? event.eventId() : null,
+                    event != null ? event.payload() : null
+            );
             return;
         }
 
@@ -75,55 +90,53 @@ public class CandleConsumer {
     }
 
     private boolean validate(CandleEvent event) {
-
         if (event == null) {
+            log.warn("Invalid event: event is null");
             return false;
         }
 
-        // Проверка общей структуры события
-        if (isBlank(event.eventId())
-                || isBlank(event.eventType())
-                || isBlank(event.schemaVersion())
-                || event.occurredAt() == null
-                || isBlank(event.correlationId())
-                || isBlank(event.causationId())
-                || isBlank(event.producer())
-                || event.payload() == null) {
-            return false;
-        }
+        if (isBlank(event.eventId())) return invalid("eventId");
+        if (isBlank(event.eventType())) return invalid("eventType");
+        if (isBlank(event.schemaVersion())) return invalid("schemaVersion");
+        if (event.occurredAt() == null) return invalid("occurredAt");
+        if (isBlank(event.correlationId())) return invalid("correlationId");
+
+        if (isBlank(event.producer())) return invalid("producer");
+        if (event.payload() == null) return invalid("payload");
 
         CandlePayload payload = event.payload();
 
-        // Проверка обязательных полей свечи
-        if (isBlank(payload.runId())
-                || isBlank(payload.groupId())
-                || payload.instrument() == null
-                || isBlank(payload.instrument().ticker())
-                || isBlank(payload.timeframe())
-                || payload.candleTime() == null
-                || payload.tradingDate() == null
-                || isBlank(payload.sessionPhase())
-                || payload.open() == null
-                || payload.high() == null
-                || payload.low() == null
-                || payload.close() == null
-                || payload.volume() == null) {
-            return false;
-        }
+        if (isBlank(payload.runId())) return invalid("payload.runId");
+        if (isBlank(payload.groupId())) return invalid("payload.groupId");
+        if (payload.instrument() == null) return invalid("payload.instrument");
+        if (isBlank(payload.instrument().ticker())) return invalid("payload.instrument.ticker");
+        if (isBlank(payload.timeframe())) return invalid("payload.timeframe");
+        if (payload.candleTime() == null) return invalid("payload.candleTime");
+        if (payload.tradingDate() == null) return invalid("payload.tradingDate");
+        if (isBlank(payload.sessionPhase())) return invalid("payload.sessionPhase");
+        if (payload.open() == null) return invalid("payload.open");
+        if (payload.high() == null) return invalid("payload.high");
+        if (payload.low() == null) return invalid("payload.low");
+        if (payload.close() == null) return invalid("payload.close");
+        if (payload.volume() == null) return invalid("payload.volume");
+        if (payload.sequenceNumber() == null) return invalid("payload.sequenceNumber");
+        if (payload.isWarmup() == null) return invalid("payload.isWarmup");
 
-        // Проверка корректности цен
         if (payload.high().compareTo(payload.low()) < 0
                 || payload.high().compareTo(payload.open()) < 0
                 || payload.high().compareTo(payload.close()) < 0
                 || payload.low().compareTo(payload.open()) > 0
                 || payload.low().compareTo(payload.close()) > 0
-                || payload.volume() < 0
-                || payload.sequenceNumber() == null
-                || payload.isWarmup() == null) {
-            return false;
+                || payload.volume() < 0) {
+            return invalid("payload.priceOrVolumeConstraints");
         }
 
         return true;
+    }
+
+    private boolean invalid(String field) {
+        log.warn("Invalid candle event: field={}", field);
+        return false;
     }
 
     private boolean isBlank(String value) {

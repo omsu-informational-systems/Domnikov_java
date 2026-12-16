@@ -1,0 +1,35 @@
+%% Контекстная схема сервиса торговой стратегии momentum-strategy
+%% Исходник Mermaid. Рендерится GitHub/GitLab и https://mermaid.live
+flowchart LR
+    student(["Студент<br/>(владелец и разработчик сервиса)"])
+    teacher(["Преподаватель<br/>(администратор платформы)"])
+    ops(["Оператор / Docker / CI<br/>(проверка состояния)"])
+
+    subgraph own["Граница проекта"]
+        svc["<b>Сервис торговой стратегии</b><br/>momentum-strategy<br/>[серверное приложение]"]
+    end
+
+    subgraph ext["Внешние системы (вне границы проекта)"]
+        kafka[("Защищенный брокер Kafka<br/>omsu.7bits.it:9094<br/>SASL_SSL, SCRAM-SHA-256")]
+        platform["<b>Преподавательская платформа</b><br/>свечи, запуски, учет аккаунтов,<br/>приём рекомендаций, консенсус,<br/>виртуальные портфели, интерфейс"]
+    end
+
+    teacher -->|"1. Выдает пару ключ-секрет, CANDLE_TOPIC,<br/>groupId, лимит ответа (письмо)"| student
+    teacher -->|"2. Настраивает темы, запуски, группы,<br/>создает доступ в Kafka"| platform
+    student -->|"3. Задает конфигурацию и секреты<br/>через переменные окружения, запускает"| svc
+
+    svc -->|"4. account.registration.request<br/>account.service.heartbeat (раз в 5 с)<br/>strategy.recommendation.created"| kafka
+    kafka -->|"5. account.registration.result<br/>market.candle.closed<br/>strategy.recommendation.result"| svc
+
+    platform -->|"6. Публикует свечи,<br/>читает результаты регистрации"| kafka
+    kafka -->|"7. Передает регистрацию, heartbeat<br/>и рекомендации в окно сбора"| platform
+
+    student -->|"8. Просматривает портфель,<br/>рекомендации, сделки (UI платформы)"| platform
+    ops -->|"9. GET /health (HTTP, без авторизации)<br/>-> 200 JSON status/service/version/components"| svc
+
+    classDef own fill:#e8f1ff,stroke:#2f6fdb,stroke-width:2px;
+    classDef extn fill:#f3f3f3,stroke:#777,stroke-dasharray: 4 3;
+    class svc own;
+    class kafka,platform extn;
+    style own fill:#f5f9ff,stroke:#2f6fdb
+    style ext fill:#fafafa,stroke:#999

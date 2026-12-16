@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 
 @Slf4j
 @Component
@@ -93,31 +94,35 @@ public class RecommendationProducer implements RecommendationPublisher {
         try {
             String message = jsonMapper.writeValueAsString(event);
 
-            kafkaTemplate.send(topic, sourceEventId, message)
-                    .whenComplete((result, exception) -> {
-                        if (exception != null) {
-                            log.error(
-                                    "Failed to send recommendation: sourceEventId={}",
-                                    sourceEventId,
-                                    exception
-                            );
-                            return;
-                        }
+            try {
+                var result = kafkaTemplate.send(topic, sourceEventId, message).get();
+                log.info(
+                        "RECOMMENDATION PUBLISHED: sourceEventId={}, sequenceNumber={}, publishedAt={}",
+                        sourceEventId,
+                        candle.sequenceNumber(),
+                        java.time.Instant.now()
+                );
 
-                        log.info(
-                                "Recommendation sent: topic={}, offset={}, sourceEventId={}",
-                                topic,
-                                result.getRecordMetadata().offset(),
-                                sourceEventId
-                        );
-                    });
+                log.info(
+                        "Recommendation sent: topic={}, offset={}, sourceEventId={}",
+                        topic,
+                        result.getRecordMetadata().offset(),
+                        sourceEventId
+                );
 
-        } catch (JacksonException exception) {
-            log.error(
-                    "Failed to serialize recommendation: sourceEventId={}",
-                    sourceEventId,
-                    exception
-            );
-        }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Recommendation sending interrupted", exception);
+
+            } catch (ExecutionException exception) {
+                throw new IllegalStateException("Failed to send recommendation", exception);
+            }
+
+        }  catch (JacksonException exception) {
+        throw new IllegalStateException(
+                "Failed to serialize recommendation: sourceEventId=" + sourceEventId,
+                exception
+        );
+    }
     }
 }

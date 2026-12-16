@@ -1,0 +1,42 @@
+%% Крупноузловая компонентная схема сервиса momentum-strategy
+%% Исходник Mermaid. Рендерится GitHub/GitLab и https://mermaid.live
+flowchart LR
+    probe(["Оператор / Docker / CI"])
+    kafka[("Kafka-брокер<br/>omsu.7bits.it:9094")]
+    platform["Преподавательская<br/>платформа"]
+
+    subgraph svc["Сервис momentum-strategy (один контейнер)"]
+        direction LR
+        health["<b>Health-эндпоинт</b><br/>GET /health"]
+        cfg["<b>Конфигурация</b><br/>переменные окружения"]
+        kclient["<b>Kafka-адаптер</b><br/>consumer + producer,<br/>ручной commit,<br/>переподключение"]
+        reg["<b>Регистрация<br/>и heartbeat</b>"]
+        val["<b>Валидация</b><br/>обертка и поля свечи"]
+        eng["<b>Движок стратегии</b><br/>окно N свечей<br/>runId + instrument,<br/>сигнал BUY/SELL/HOLD"]
+        rec["<b>Формирователь<br/>рекомендации</b>"]
+        db[("<b>PostgreSQL</b><br/>свечи, рекомендации,<br/>состояние (этап 5)")]
+    end
+
+    platform <-->|"свечи, регистрации,<br/>рекомендации, результаты"| kafka
+    kafka <-->|"SASL_SSL, 6 тем"| kclient
+
+    kclient -->|"registration.result"| reg
+    reg -->|"registration.request,<br/>heartbeat"| kclient
+    kclient -->|"market.candle.closed"| val
+    val -->|"корректная свеча"| eng
+    eng -->|"сигнал, confidence,<br/>quantity, metadata"| rec
+    rec -->|"recommendation.created"| kclient
+
+    val -->|"eventId"| db
+    eng <-->|"окно и состояние"| db
+    rec -->|"рекомендация"| db
+
+    cfg -.->|"параметры"| kclient
+    probe -->|"HTTP GET, без авторизации"| health
+    health -.->|"состояние БД и Kafka"| db
+
+    classDef plan fill:#fff7e0,stroke:#c98a00,stroke-dasharray: 4 3;
+    classDef extn fill:#f3f3f3,stroke:#777,stroke-dasharray: 4 3;
+    class db plan;
+    class kafka,platform,probe extn;
+    style svc fill:#f5f9ff,stroke:#2f6fdb
