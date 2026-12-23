@@ -95,12 +95,19 @@ public class RecommendationProducer implements RecommendationPublisher {
             String message = jsonMapper.writeValueAsString(event);
 
             try {
+                long sendStartedAt = System.nanoTime();
+
                 var result = kafkaTemplate.send(topic, sourceEventId, message).get();
+
+                long sendDurationMs =
+                        (System.nanoTime() - sendStartedAt) / 1_000_000;
+
                 log.info(
-                        "RECOMMENDATION PUBLISHED: sourceEventId={}, sequenceNumber={}, publishedAt={}",
+                        "KAFKA SEND COMPLETED: sourceEventId={}, durationMs={}, partition={}, offset={}",
                         sourceEventId,
-                        candle.sequenceNumber(),
-                        java.time.Instant.now()
+                        sendDurationMs,
+                        result.getRecordMetadata().partition(),
+                        result.getRecordMetadata().offset()
                 );
 
                 log.info(
@@ -125,4 +132,5 @@ public class RecommendationProducer implements RecommendationPublisher {
         );
     }
     }
+
 }

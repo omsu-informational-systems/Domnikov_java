@@ -7,6 +7,7 @@ services:
       - "${APP_PORT}:8080"
 
     environment:
+      APP_REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:?Missing Kafka address}
       KAFKA_USERNAME: ${KAFKA_USERNAME:?Missing Kafka username}
       KAFKA_PASSWORD: ${KAFKA_PASSWORD:?Missing Kafka password}

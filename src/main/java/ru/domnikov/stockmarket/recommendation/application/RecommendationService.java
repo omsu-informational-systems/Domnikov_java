@@ -46,12 +46,23 @@ public class RecommendationService {
         long processingTimeMs =
                 (System.nanoTime() - startedAt) / 1_000_000;
 
+        long publishStartedAt = System.nanoTime();
+
         recommendationPublisher.publish(
                 recommendation,
                 candle,
                 sourceEventId,
                 correlationId,
                 processingTimeMs
+        );
+
+        long totalDurationMs =
+                (System.nanoTime() - publishStartedAt) / 1_000_000;
+
+        log.info(
+                "RECOMMENDATION PROCESSING COMPLETED: sourceEventId={}, durationMs={}",
+                sourceEventId,
+                totalDurationMs
         );
     }
 }
