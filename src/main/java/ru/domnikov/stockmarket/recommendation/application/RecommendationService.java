@@ -24,7 +24,6 @@ public class RecommendationService {
             String sourceEventId,
             String correlationId
     ) {
-
         if (!registrationState.isRegistered()) {
             log.warn(
                     "Cannot publish recommendation: service is not registered. sourceEventId={}",
@@ -46,8 +45,6 @@ public class RecommendationService {
         long processingTimeMs =
                 (System.nanoTime() - startedAt) / 1_000_000;
 
-        long publishStartedAt = System.nanoTime();
-
         recommendationPublisher.publish(
                 recommendation,
                 candle,
@@ -56,13 +53,10 @@ public class RecommendationService {
                 processingTimeMs
         );
 
-        long totalDurationMs =
-                (System.nanoTime() - publishStartedAt) / 1_000_000;
-
         log.info(
-                "RECOMMENDATION PROCESSING COMPLETED: sourceEventId={}, durationMs={}",
+                "RECOMMENDATION PROCESSING COMPLETED: sourceEventId={}, processingTimeMs={}",
                 sourceEventId,
-                totalDurationMs
+                processingTimeMs
         );
     }
 }

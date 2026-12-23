@@ -9,9 +9,9 @@ import org.springframework.kafka.support.SendResult;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import ru.domnikov.stockmarket.candle.domain.Candle;
+import ru.domnikov.stockmarket.recommendation.adapter.out.kafka.dto.RecommendationEvent;
 import ru.domnikov.stockmarket.recommendation.domain.Recommendation;
 import ru.domnikov.stockmarket.recommendation.domain.RecommendationSignal;
-import ru.domnikov.stockmarket.recommendation.adapter.out.kafka.dto.RecommendationEvent;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -32,9 +33,17 @@ class RecommendationProducerTest {
     private JsonMapper jsonMapper;
     private RecommendationProducer producer;
 
-    private static final String TOPIC = "strategy.recommendation.created";
-    private static final String SOURCE_EVENT_ID = "candle-event-123";
-    private static final String CORRELATION_ID = "correlation-123";
+    private Candle candle;
+    private Recommendation recommendation;
+
+    private static final String TOPIC =
+            "strategy.recommendation.created";
+
+    private static final String SOURCE_EVENT_ID =
+            "candle-event-123";
+
+    private static final String CORRELATION_ID =
+            "correlation-123";
 
     @BeforeEach
     void setUp() {
@@ -49,6 +58,31 @@ class RecommendationProducerTest {
         ReflectionTestUtils.setField(producer, "accountId", "test-account");
         ReflectionTestUtils.setField(producer, "groupId", "test-group");
         ReflectionTestUtils.setField(producer, "serviceName", "test-service");
+
+        candle = new Candle(
+                "run-123",
+                "test-group",
+                "SBER",
+                "1m",
+                15L,
+                Instant.parse("2026-12-16T10:00:00Z"),
+                LocalDate.of(2026, 12, 16),
+                "REGULAR",
+                new BigDecimal("100.00"),
+                new BigDecimal("105.00"),
+                new BigDecimal("99.00"),
+                new BigDecimal("103.00"),
+                1000L,
+                false
+        );
+
+        recommendation = new Recommendation(
+                RecommendationSignal.HOLD,
+                0.0,
+                0,
+                "OK",
+                "Strategy has no trading signal yet."
+        );
 
         RecordMetadata metadata = mock(RecordMetadata.class);
         when(metadata.offset()).thenReturn(42L);
@@ -66,31 +100,6 @@ class RecommendationProducerTest {
     @Test
     void shouldPublishCorrectHoldRecommendation() throws Exception {
 
-        Candle candle = new Candle(
-                "run-123",
-                "test-group",
-                "SBER",
-                "1m",
-                15L,
-                Instant.parse("2026-12-16T10:00:00Z"),
-                LocalDate.of(2026, 12, 16),
-                "REGULAR",
-                new BigDecimal("100.00"),
-                new BigDecimal("105.00"),
-                new BigDecimal("99.00"),
-                new BigDecimal("103.00"),
-                1000L,
-                false
-        );
-
-        Recommendation recommendation = new Recommendation(
-                RecommendationSignal.HOLD,
-                0.0,
-                0,
-                "OK",
-                "Strategy has no trading signal yet."
-        );
-
         producer.publish(
                 recommendation,
                 candle,
@@ -99,14 +108,10 @@ class RecommendationProducerTest {
                 12L
         );
 
-        // Проверяем, что сообщение отправлено ровно один раз
-        verify(kafkaTemplate, times(1))
-                .send(eq(TOPIC), eq(SOURCE_EVENT_ID), anyString());
+        var captor =
+                org.mockito.ArgumentCaptor.forClass(String.class);
 
-        // Получаем отправленный JSON
-        var captor = org.mockito.ArgumentCaptor.forClass(String.class);
-
-        verify(kafkaTemplate).send(
+        verify(kafkaTemplate, times(1)).send(
                 eq(TOPIC),
                 eq(SOURCE_EVENT_ID),
                 captor.capture()
@@ -118,7 +123,10 @@ class RecommendationProducerTest {
         );
 
         assertNotNull(event.eventId());
-        assertEquals("strategy.recommendation.created", event.eventType());
+        assertEquals(
+                "strategy.recommendation.created",
+                event.eventType()
+        );
         assertEquals("1.0", event.schemaVersion());
         assertNotNull(event.occurredAt());
         assertEquals(CORRELATION_ID, event.correlationId());
@@ -161,4 +169,107 @@ class RecommendationProducerTest {
         assertNotNull(payload.metadata());
         assertTrue(payload.metadata().isEmpty());
     }
+
+    @Test
+    void shouldThrowExceptionWhenKafkaSendFails() {
+        String sourceEventId = "event-123";
+
+        CompletableFuture<SendResult<String, String>> failedFuture =
+                CompletableFuture.failedFuture(
+                        new RuntimeException("Kafka is unavailable")
+                );
+
+        when(kafkaTemplate.send(
+                eq(TOPIC),
+                eq(sourceEventId),
+                anyString()
+        )).thenReturn(failedFuture);
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> producer.publish(
+                        recommendation,
+                        candle,
+                        sourceEventId,
+                        CORRELATION_ID,
+                        12L
+                )
+        );
+
+        assertEquals(
+                "Failed to send recommendation",
+                exception.getMessage()
+        );
+
+        assertInstanceOf(
+                ExecutionException.class,
+                exception.getCause()
+        );
+
+        assertEquals(
+                "Kafka is unavailable",
+                exception.getCause().getCause().getMessage()
+        );
+
+        verify(kafkaTemplate, times(1)).send(
+                eq(TOPIC),
+                eq(sourceEventId),
+                anyString()
+        );
+    }
+
+    @Test
+    void shouldRestoreInterruptFlagWhenSendingIsInterrupted() {
+        String sourceEventId = "event-123";
+
+        // Обычный незавершённый CompletableFuture.
+        CompletableFuture<SendResult<String, String>> sendFuture =
+                new CompletableFuture<>();
+
+        when(kafkaTemplate.send(
+                eq(TOPIC),
+                eq(sourceEventId),
+                anyString()
+        )).thenReturn(sendFuture);
+
+        try {
+            // Прерываем текущий поток до ожидания результата Kafka.
+            Thread.currentThread().interrupt();
+
+            IllegalStateException exception = assertThrows(
+                    IllegalStateException.class,
+                    () -> producer.publish(
+                            recommendation,
+                            candle,
+                            sourceEventId,
+                            CORRELATION_ID,
+                            12L
+                    )
+            );
+
+            assertEquals(
+                    "Recommendation sending interrupted",
+                    exception.getMessage()
+            );
+
+            assertInstanceOf(
+                    InterruptedException.class,
+                    exception.getCause()
+            );
+
+            // Producer должен восстановить флаг прерывания.
+            assertTrue(Thread.currentThread().isInterrupted());
+
+        } finally {
+            // Обязательно очищаем флаг после теста.
+            Thread.interrupted();
+        }
+
+        verify(kafkaTemplate, times(1)).send(
+                eq(TOPIC),
+                eq(sourceEventId),
+                anyString()
+        );
+    }
 }
+
